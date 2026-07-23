@@ -1,0 +1,15 @@
+import 'express';
+
+declare global {
+  namespace Express {
+    interface Request {
+      /** Populated by the authenticate middleware for protected routes. */
+      auth?: {
+        userId: string;
+        email: string;
+      };
+    }
+  }
+}
+
+export {};
