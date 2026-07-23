@@ -1,33 +1,23 @@
 /**
  * End-to-end verification for the Authentication module.
  *
- * Spins up an in-process Postgres (PGlite) exposed over the wire protocol, points
- * the real app at it, and drives every auth route over HTTP — exactly what a
- * client would do. No Docker or external database required.
+ * Boots the real app against your Supabase database (read from server/.env) and
+ * drives every auth route over HTTP — exactly what a client would do. The single
+ * test user it creates is deleted before and after the run so the suite is
+ * repeatable and leaves no residue in Supabase.
  *
  * Run: npm run verify:auth  (from server/)
  */
-import { execFileSync } from 'node:child_process';
+// Load server/.env (DATABASE_URL → Supabase) before anything reads the environment.
+import 'dotenv/config';
 import { createServer, type Server } from 'node:http';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
-const PG_PORT = 5433;
 const HTTP_PORT = 4100;
 const BASE = `http://127.0.0.1:${HTTP_PORT}/api`;
 
-// Configure environment BEFORE importing anything that reads it.
-process.env.NODE_ENV = 'development';
-process.env.PORT = String(HTTP_PORT);
-process.env.DATABASE_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/postgres?sslmode=disable&connection_limit=1`;
-process.env.JWT_ACCESS_SECRET = 'verify-access-secret-000000000000';
-process.env.JWT_REFRESH_SECRET = 'verify-refresh-secret-000000000000';
-process.env.JWT_ACCESS_TTL = '15m';
-process.env.JWT_REFRESH_TTL = '7d';
-process.env.CLIENT_ORIGIN = 'http://localhost:5173';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const serverRoot = path.resolve(here, '..');
+// Email of the one user this suite creates; removed before and after so runs are
+// idempotent and never collide with a leftover row.
+const TEST_EMAIL = 'ada@example.com';
 
 // ── tiny test harness ─────────────────────────────────────────────
 let passed = 0;
@@ -86,45 +76,20 @@ async function call(
 }
 
 async function main(): Promise<void> {
-  // 1. Start in-process Postgres (PGlite) over the wire protocol.
-  const { PGlite } = await import('@electric-sql/pglite');
-  const { PGLiteSocketServer } = await import('@electric-sql/pglite-socket');
+  // 1. Connect to Supabase and remove any leftover test user so the run is idempotent.
+  const { prisma, connectDatabase } = await import('../src/infrastructure/database/prisma');
+  await connectDatabase();
+  await prisma.user.deleteMany({ where: { email: TEST_EMAIL } });
+  console.log('› Connected to Supabase; cleared any prior test user.');
 
-  const db = await PGlite.create();
-
-  // 2. Create the schema from the Prisma datamodel (offline DDL generation).
-  // Invoke the Prisma CLI's JS entry with the current Node binary (avoids the
-  // Windows .cmd spawn restriction in Node 26).
-  console.log('› Generating schema DDL from Prisma datamodel…');
-  const prismaCli = path.resolve(serverRoot, '..', 'node_modules', 'prisma', 'build', 'index.js');
-  const ddl = execFileSync(
-    process.execPath,
-    [
-      prismaCli,
-      'migrate',
-      'diff',
-      '--from-empty',
-      '--to-schema-datamodel',
-      'prisma/schema.prisma',
-      '--script',
-    ],
-    { cwd: serverRoot, encoding: 'utf8' },
-  );
-  await db.exec(ddl);
-  console.log('  schema created.');
-
-  const pgServer = new PGLiteSocketServer({ db, port: PG_PORT, host: '127.0.0.1' });
-  await pgServer.start();
-  console.log(`› PGlite socket server on 127.0.0.1:${PG_PORT}`);
-
-  // 3. Boot the real app against that database.
+  // 2. Boot the real app against that database.
   const { createApp } = await import('../src/app');
   const app = createApp();
   const httpServer: Server = createServer(app);
   await new Promise<void>((resolve) => httpServer.listen(HTTP_PORT, resolve));
   console.log(`› API listening on ${BASE}\n`);
 
-  const email = 'ada@example.com';
+  const email = TEST_EMAIL;
   const password = 'Sup3rSecret!';
 
   try {
@@ -220,12 +185,10 @@ async function main(): Promise<void> {
     check('unknown route → 404', notFound.status === 404, `got ${notFound.status}`);
   } finally {
     httpServer.close();
-    // Disconnect Prisma before tearing down the socket so no pooled connection
-    // is left dangling (avoids a noisy shutdown log).
-    const { prisma } = await import('../src/infrastructure/database/prisma');
+    // Remove the test user (cascades to its tokens) so Supabase is left clean,
+    // then close the pool.
+    await prisma.user.deleteMany({ where: { email: TEST_EMAIL } }).catch(() => undefined);
     await prisma.$disconnect().catch(() => undefined);
-    await pgServer.stop();
-    await db.close();
   }
 
   console.log(`\n──────────────────────────────────────────`);

@@ -1,9 +1,13 @@
 import { createApp } from './app';
 import { env } from './config/env';
 import { logger } from './core/logger';
-import { prisma } from './infrastructure/database/prisma';
+import { connectDatabase, disconnectDatabase } from './infrastructure/database/prisma';
 
 async function bootstrap(): Promise<void> {
+  // Verify the database is reachable before accepting traffic, so misconfiguration
+  // surfaces at startup with a clear message rather than on the first request.
+  await connectDatabase();
+
   const app = createApp();
 
   const server = app.listen(env.PORT, () => {
@@ -15,7 +19,7 @@ async function bootstrap(): Promise<void> {
   const shutdown = async (signal: string): Promise<void> => {
     logger.info(`Received ${signal}, shutting down gracefully`);
     server.close();
-    await prisma.$disconnect().catch(() => undefined);
+    await disconnectDatabase();
     process.exit(0);
   };
 

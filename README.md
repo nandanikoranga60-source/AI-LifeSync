@@ -127,13 +127,15 @@ bcrypt; refresh tokens hashed (SHA-256) at rest and rotated on every use with
 reuse detection; reset tokens single-use with expiry; `forgot-password` never
 reveals whether an email is registered.
 
-### Verifying auth without a database
+### Verifying auth end-to-end
 
-`server/` ships an end-to-end harness that boots the real app against an
-in-process Postgres (PGlite over the wire protocol) and drives every route:
+`server/` ships an end-to-end harness that boots the real app against your
+Supabase database (read from `server/.env`) and drives every route. It creates a
+single test user and deletes it before and after the run, so it is repeatable and
+leaves no residue:
 
 ```bash
-npm run verify:auth --workspace server   # 30 checks, no Docker/Supabase needed
+npm run verify:auth --workspace server   # 30 checks against Supabase
 ```
 
 ## API — Wellness Age (Module 3)
