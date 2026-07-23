@@ -4,16 +4,19 @@
 # Render reads this file and creates the web service below. You then fill in the
 # three secret env vars marked `sync: false` (DATABASE_URL, DIRECT_URL,
 # CLIENT_ORIGIN) in the dashboard. The frontend deploys separately on Vercel.
+#
+# NOTE: this is an npm-workspaces monorepo, so we build from the repo ROOT (no
+# rootDir) and target the `server` workspace. `--include=dev` forces the build-only
+# devDependencies (typescript, @types/node, prisma) to install even though
+# NODE_ENV=production would otherwise skip them.
 services:
   - type: web
     name: ai-lifesync-api
     runtime: node
     plan: free
-    rootDir: server
-    # `npm install` (not `ci`) since the lockfile lives at the monorepo root.
-    buildCommand: npm install && npm run prisma:generate && npm run build
+    buildCommand: npm install --include=dev && npm run prisma:generate --workspace server && npm run build --workspace server
     # Apply any pending migrations (idempotent) before booting the API.
-    startCommand: npm run prisma:deploy && npm start
+    startCommand: npm run prisma:deploy --workspace server && npm start --workspace server
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
