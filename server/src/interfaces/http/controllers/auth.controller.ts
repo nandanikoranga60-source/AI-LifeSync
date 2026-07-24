@@ -21,6 +21,7 @@ export interface AuthControllerDeps {
   requestPasswordReset: RequestPasswordReset;
   resetPassword: ResetPassword;
   cookieSecure: boolean;
+  cookieSameSite: 'lax' | 'strict' | 'none';
 }
 
 export class AuthController {
@@ -30,7 +31,7 @@ export class AuthController {
     return {
       httpOnly: true,
       secure: this.deps.cookieSecure,
-      sameSite: 'lax',
+      sameSite: this.deps.cookieSameSite,
       path: '/api/auth',
       expires: expiresAt,
     };

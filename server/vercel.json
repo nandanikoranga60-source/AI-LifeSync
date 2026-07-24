@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "prisma generate",
+  "framework": null,
+  "rewrites": [{ "source": "/(.*)", "destination": "/api" }]
+}

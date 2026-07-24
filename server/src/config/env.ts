@@ -18,6 +18,12 @@ const envSchema = z.object({
   JWT_ACCESS_TTL: z.string().default('15m'),
   JWT_REFRESH_TTL: z.string().default('7d'),
 
+  // Refresh-cookie SameSite policy. Use 'lax' for same-origin (local dev, single
+  // domain). Set to 'none' when the frontend and API live on different domains
+  // (e.g. two Vercel projects) so the browser sends the cookie on cross-site
+  // requests; 'none' implies the cookie is also marked Secure.
+  COOKIE_SAMESITE: z.enum(['lax', 'strict', 'none']).default('lax'),
+
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
 

@@ -81,7 +81,10 @@ export function buildContainer(prisma: PrismaClient = defaultPrisma): Container 
       passwordHasher,
       secureTokenProvider,
     ),
-    cookieSecure: isProduction,
+    cookieSameSite: env.COOKIE_SAMESITE,
+    // SameSite=None is only honored by browsers when the cookie is also Secure,
+    // so force Secure on when cross-site even outside NODE_ENV=production.
+    cookieSecure: isProduction || env.COOKIE_SAMESITE === 'none',
   });
 
   const wellnessController = new WellnessController(new EstimateWellnessAge());
