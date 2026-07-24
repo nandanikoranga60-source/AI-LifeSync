@@ -21,9 +21,11 @@ import { RequestPasswordReset } from './application/auth/use-cases/RequestPasswo
 import { ResetPassword } from './application/auth/use-cases/ResetPassword';
 
 import { EstimateWellnessAge } from './application/wellness/use-cases/EstimateWellnessAge';
+import { ProjectBiologicalAge } from './application/biological-age/use-cases/ProjectBiologicalAge';
 
 import { AuthController } from './interfaces/http/controllers/auth.controller';
 import { WellnessController } from './interfaces/http/controllers/wellness.controller';
+import { BiologicalAgeController } from './interfaces/http/controllers/biological-age.controller';
 import { createAuthenticate } from './interfaces/http/middlewares/authenticate';
 
 const PASSWORD_RESET_TTL_MS = parseDurationMs('1h');
@@ -31,6 +33,7 @@ const PASSWORD_RESET_TTL_MS = parseDurationMs('1h');
 export interface Container {
   authController: AuthController;
   wellnessController: WellnessController;
+  biologicalAgeController: BiologicalAgeController;
   authenticate: RequestHandler;
 }
 
@@ -89,9 +92,14 @@ export function buildContainer(prisma: PrismaClient = defaultPrisma): Container 
 
   const wellnessController = new WellnessController(new EstimateWellnessAge());
 
+  // Biological Age Projection — rule-based scorer injected by default. Swap in an
+  // ML-backed BiologicalAgeScorer here to replace the engine without any API change.
+  const biologicalAgeController = new BiologicalAgeController(new ProjectBiologicalAge());
+
   return {
     authController,
     wellnessController,
+    biologicalAgeController,
     authenticate: createAuthenticate(accessTokenService),
   };
 }

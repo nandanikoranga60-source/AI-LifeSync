@@ -16,7 +16,8 @@
     "prisma:status": "prisma migrate status",
     "prisma:studio": "prisma studio",
     "verify:auth": "tsx scripts/verify-auth.ts",
-    "verify:wellness": "tsx scripts/verify-wellness.ts"
+    "verify:wellness": "tsx scripts/verify-wellness.ts",
+    "verify:bioage": "tsx scripts/verify-biological-age.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0",

@@ -1,0 +1,105 @@
+import type { BiologicalAgeScorer } from './ports';
+import { currentProfile, improvedProfile, optimizedProfile } from './scenarios';
+import type {
+  BiologicalAgeInput,
+  ProjectionPoint,
+  ScenarioKey,
+  ScenarioProjection,
+} from './types';
+
+/**
+ * Future Projection Engine.
+ *
+ * Turns a point-in-time scorer into forward-looking biological-age trajectories
+ * across three lifestyle scenarios. This is the "health investment simulator":
+ * it shows how today's habits compound over 5 / 10 / 20 years.
+ *
+ * Model, per scenario s, at horizon t (years from today):
+ *
+ *   biologicalAge_s(t) = (age₀ + t) + offset_s(t)
+ *   offset_s(t)        = target_s + (offset₀ − target_s)·e^(−t/τ) + (pace_s − 1)·t
+ *
+ * where
+ *   offset₀   = the user's CURRENT net biological-age delta (same for all
+ *               scenarios — nobody has changed their habits yet at t = 0).
+ *   target_s  = the net delta of scenario s's habit profile (its sustainable
+ *               steady state), obtained by re-scoring the transformed profile.
+ *   pace_s    = annual ageing pace, derived from target_s. Healthy profiles tick
+ *               slightly slower than 1 yr/yr; unhealthy ones faster.
+ *   τ (TAU)   = recovery time-constant: how quickly the body moves from its
+ *               current offset toward the scenario's sustainable offset.
+ *
+ * The exponential term produces the intuitive "reversal" effect — improved and
+ * optimized habits pull biological age DOWN over the first years before it slowly
+ * rises again, while the current scenario keeps climbing.
+ */
+
+/** Horizons projected, in years from today. */
+export const HORIZONS = [0, 5, 10, 20] as const;
+
+/** Recovery time-constant (years). Habits take a few years to fully "bank". */
+const TAU = 3;
+
+/** Maps a net delta (years) to an annual ageing pace, gently bounded. */
+const PACE_K = 0.01;
+const paceFromDelta = (delta: number): number => Math.min(1.35, Math.max(0.8, 1 + delta * PACE_K));
+
+const round1 = (v: number): number => Math.round(v * 10) / 10;
+const clamp = (v: number, min: number, max: number): number => Math.min(max, Math.max(min, v));
+
+const SCENARIO_META: Record<ScenarioKey, { label: string; description: string }> = {
+  current: {
+    label: 'Current lifestyle',
+    description: 'If your habits stay exactly as they are today.',
+  },
+  improved: {
+    label: 'Improved lifestyle',
+    description: 'Realistic, sustainable upgrades most people can reach.',
+  },
+  optimized: {
+    label: 'Optimized lifestyle',
+    description: 'The healthiest realistic version of your habits.',
+  },
+};
+
+function projectScenario(
+  key: ScenarioKey,
+  input: BiologicalAgeInput,
+  scorer: BiologicalAgeScorer,
+  offset0: number,
+  transform: (i: BiologicalAgeInput) => BiologicalAgeInput,
+): ScenarioProjection {
+  const age0 = input.actualAge;
+  // Target offset is the scenario profile's DISPLAYED delta (biologicalAge −
+  // actualAge), so trajectories stay consistent with the biological-age card.
+  const target = scorer.score(transform(input)).biologicalAge - age0;
+  const pace = paceFromDelta(target);
+
+  const points: ProjectionPoint[] = HORIZONS.map((t) => {
+    const offset = target + (offset0 - target) * Math.exp(-t / TAU) + (pace - 1) * t;
+    // Bounded to a sane band around chronological age at each horizon.
+    const biologicalAge = round1(clamp(age0 + t + offset, age0 + t - 15, age0 + t + 40));
+    return {
+      yearOffset: t,
+      chronologicalAge: age0 + t,
+      biologicalAge,
+    };
+  });
+
+  return { key, ...SCENARIO_META[key], points };
+}
+
+/** Build all three scenario trajectories for a set of inputs. */
+export function projectScenarios(
+  input: BiologicalAgeInput,
+  scorer: BiologicalAgeScorer,
+): ScenarioProjection[] {
+  // offset₀ is the CURRENT displayed delta — the shared t=0 start for every
+  // scenario, and it matches the biological-age card exactly.
+  const offset0 = scorer.score(input).biologicalAge - input.actualAge;
+  return [
+    projectScenario('current', input, scorer, offset0, currentProfile),
+    projectScenario('improved', input, scorer, offset0, improvedProfile),
+    projectScenario('optimized', input, scorer, offset0, optimizedProfile),
+  ];
+}
