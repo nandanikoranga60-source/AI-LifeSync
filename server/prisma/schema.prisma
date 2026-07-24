@@ -1,8 +1,6 @@
 // AI LifeSync — Prisma schema.
 // Grows module by module. Module 0 established the datasource + generator.
 // Module 1 (Authentication) adds refresh-token rotation and password-reset tokens.
-// Habits module adds the Habit + HabitLog normalized data model (the foundation
-// the Habit Failure Predictor and tracking modules build on).
 
 generator client {
   provider = "prisma-client-js"
@@ -34,7 +32,6 @@ model User {
 
   refreshTokens       RefreshToken[]
   passwordResetTokens PasswordResetToken[]
-  habits              Habit[]
 
   @@map("users")
 }

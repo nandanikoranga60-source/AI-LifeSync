@@ -1,60 +1,90 @@
 # Deploying AI LifeSync
 
-The app has two deployable parts. The **frontend** goes to Vercel; the **backend**
-(and database) must be hosted separately for API features to work.
+The whole app deploys to **one Vercel project**. The React SPA is served as static
+assets and the Express API runs as a **Vercel Serverless Function** under `/api`.
+The database is **Supabase** Postgres. There is no separate backend host.
 
-## 1. Frontend → Vercel
-
-The client is a Vite SPA in `client/` (config in `client/vercel.json`).
-
-**Via the Vercel dashboard (recommended):**
-1. Go to https://vercel.com/new and import the GitHub repo
-   `nandanikoranga60-source/AI-LifeSync`.
-2. Set **Root Directory** to `client`.
-3. Framework preset: **Vite** (auto-detected). Build: `npm run build`, Output: `dist`.
-4. Add an Environment Variable:
-   - `VITE_API_BASE_URL` = the URL of your deployed backend, e.g.
-     `https://ai-lifesync-api.onrender.com/api`
-5. Deploy.
-
-**Via CLI (local machine):**
-```bash
-npm i -g vercel
-vercel login
-cd client
-vercel            # first deploy (set root when prompted)
-vercel --prod     # production deploy
+```
+            ┌──────────────────────── Vercel project ────────────────────────┐
+Browser ──▶ │  Static SPA (client/dist)      /api/*  ──▶  Serverless Function │ ──▶ Supabase
+            │                                            (api/index.ts →       │      Postgres
+            │                                             Express createApp)   │
+            └────────────────────────────────────────────────────────────────┘
 ```
 
-> Without `VITE_API_BASE_URL` pointing at a live backend, the marketing pages and
-> UI render, but sign-in and the Wellness Age analysis (which call the API) will fail.
+## 1. One-time: create the Supabase database
 
-## 2. Backend → Render (or similar)
+1. Create a Supabase project. Open **Project Settings → Database → Connection string**.
+2. Grab two connection strings (username is `postgres.<project-ref>`):
+   - **Transaction pooler** (port `6543`) → used as `DATABASE_URL`. Append
+     `?pgbouncer=true&connection_limit=1&sslmode=require`. The `pgbouncer`/low
+     connection limit keep serverless invocations from exhausting Postgres.
+   - **Session pooler** (port `5432`) → used as `DIRECT_URL` (for migrations).
+     Append `?sslmode=require`.
+3. URL-encode special characters in the password (`@`→`%40`, `#`→`%23`, …).
 
-The Express API lives in `server/`. The repo ships a `render.yaml` blueprint, so the
-easiest path is **New → Blueprint** in Render, which fills in the settings below
-automatically. To do it by hand instead:
-1. Create a new **Web Service** from the repo, Root Directory `server`.
-2. Build: `npm install && npm run prisma:generate && npm run build`
-3. Start: `npm run prisma:deploy && npm start` (applies migrations, then boots).
-5. Environment variables (see `server/.env.example`): `DATABASE_URL`, `DIRECT_URL`
-   (Supabase Postgres), `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `CLIENT_ORIGIN`
-   (your Vercel URL), `NODE_ENV=production`.
-6. Health check path: `/api/health` (liveness) or `/api/health/db` (DB readiness).
+## 2. Apply database migrations
 
-## 3. Database → Supabase
-Create a Postgres project (Project Settings → Database → **Connection string**) and
-copy the strings into the backend env:
+Migrations are run from your machine (or CI) against Supabase — the serverless
+build does **not** run them. From the repo root, with `server/.env` filled in:
 
-- `DATABASE_URL` → **Session pooler** (`...pooler.supabase.com:5432`, IPv4). The
-  username is `postgres.<project-ref>`. Append `?sslmode=require`.
-- `DIRECT_URL` → used by Prisma migrations. The "Direct connection"
-  (`db.<ref>.supabase.co:5432`) is **IPv6-only**; Render and most CI are IPv4-only,
-  so it fails with `P1001 Can't reach database server`. **Fix:** set `DIRECT_URL`
-  to the Session pooler URL too (session mode supports migrations).
+```bash
+npm run prisma:deploy   # applies server/prisma/migrations to Supabase
+```
 
-If migrations fail with `P1000 Authentication failed`, the password is wrong or has
-special characters — URL-encode them (`@` → `%40`, `#` → `%23`, etc.), or reset it
-in Supabase → Settings → Database.
+## 3. Deploy to Vercel
 
-Then set the frontend's `VITE_API_BASE_URL` to the backend URL and redeploy.
+**Via the dashboard (recommended):**
+1. Go to https://vercel.com/new and import the GitHub repo.
+2. **Root Directory:** leave as the repository root (`./`) — *not* `client`.
+   Vercel reads the root `vercel.json`.
+3. Framework preset: **Other** (the root `vercel.json` defines the build). Confirm:
+   - Build Command: `npm run vercel-build`
+   - Output Directory: `client/dist`
+   - Install Command: `npm install`
+4. Add the Environment Variables from the table below (Production + Preview).
+5. Deploy.
+
+**Via CLI:**
+```bash
+npm i -g vercel
+vercel        # from the repo ROOT; link the project
+vercel --prod
+```
+
+### Environment variables (set in Vercel → Settings → Environment Variables)
+
+| Variable | Required | Value |
+| --- | --- | --- |
+| `DATABASE_URL` | ✅ | Supabase Transaction pooler URL (port 6543, `pgbouncer=true&connection_limit=1`) |
+| `DIRECT_URL` | ✅ | Supabase Session pooler URL (port 5432) |
+| `JWT_ACCESS_SECRET` | ✅ | Random string ≥ 32 chars |
+| `JWT_REFRESH_SECRET` | ✅ | Random string ≥ 32 chars |
+| `NODE_ENV` | ✅ | `production` |
+| `JWT_ACCESS_TTL` | ⛔ optional | defaults `15m` |
+| `JWT_REFRESH_TTL` | ⛔ optional | defaults `7d` |
+| `COOKIE_SAMESITE` | ⛔ optional | defaults `lax` (correct for the single-origin setup) |
+| `CLIENT_ORIGIN` | ⛔ optional | only if you serve the SPA from a different origin |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | ⛔ optional | future Google OAuth |
+
+The client needs no API URL: it calls the same-origin `/api` by default. Only set
+`VITE_API_BASE_URL` if you intentionally point the SPA at a different origin.
+
+## 4. Verify the deployment
+
+```bash
+curl https://<your-app>.vercel.app/api/health       # liveness → { status: "ok", ... }
+curl https://<your-app>.vercel.app/api/health/db    # DB readiness → { status: "ok", ... }
+```
+
+Then open the site, sign up / log in, and run a Wellness Age or Biological Age
+assessment.
+
+## Notes
+
+- **ML service (`ml/`)** is a future/offline Python component. It is not called by
+  the API at runtime and is **not** deployed here. Run it locally only when working
+  on the models (`uvicorn app.main:app --reload --port 8000`).
+- **Prisma engine:** `server/prisma/schema.prisma` already targets
+  `rhel-openssl-3.0.x` (Vercel's Linux runtime). `npm run vercel-build` runs
+  `prisma generate` so the correct engine is bundled into the function.

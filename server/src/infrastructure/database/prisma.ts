@@ -3,8 +3,16 @@ import { isProduction } from '../../config/env';
 import { logger } from '../../core/logger';
 
 /**
- * Single PrismaClient instance. In development the module can be re-evaluated on
- * hot reload, so the client is cached on globalThis to avoid exhausting connections.
+ * Single PrismaClient instance, cached on globalThis.
+ *
+ * The cache matters in two settings:
+ *  - Local dev: the module is re-evaluated on hot reload, so reusing the instance
+ *    avoids opening a new pool on every change.
+ *  - Serverless (Vercel Functions): a warm invocation re-runs this module in the
+ *    same process, so caching lets successive requests reuse one client instead of
+ *    each cold-ish evaluation spinning up a fresh pool and exhausting the database's
+ *    connection limit. Supabase should be reached through its pooler (see .env
+ *    notes); the client itself stays a process-wide singleton.
  */
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
@@ -14,9 +22,7 @@ export const prisma =
     log: isProduction ? ['error'] : ['warn', 'error'],
   });
 
-if (!isProduction) {
-  globalForPrisma.prisma = prisma;
-}
+globalForPrisma.prisma = prisma;
 
 /**
  * Turns a raw Prisma connection failure into an actionable message. Supabase/Prisma

@@ -22,8 +22,10 @@ AI-LifeSync/
 └── .env.example    environment reference
 ```
 
-Frontend and backend are npm **workspaces**; the ML service is a standalone Python app the
-backend talks to over HTTP.
+Frontend and backend are npm **workspaces**. The `ml/` service is a standalone Python
+app kept for future model work — it is **not** called by the API at runtime and is not
+part of the deployment. The Wellness Age and Biological Age results are computed by
+transparent, rule-based TypeScript engines in `server/`.
 
 ### System architecture
 
@@ -158,9 +160,12 @@ npm run verify:wellness --workspace server   # 14 checks (domain + HTTP)
 
 ## Deployment targets
 
+Everything ships to a **single Vercel project**: the SPA as static assets and the
+Express API as a Vercel Serverless Function under `/api`. See [DEPLOY.md](./DEPLOY.md).
+
 | Piece | Host |
 | --- | --- |
-| Frontend | Vercel |
-| Backend | Render |
+| Frontend (SPA) | Vercel (static) |
+| Backend (API) | Vercel Serverless Functions (`api/index.ts` → Express `createApp`) |
 | Database | Supabase PostgreSQL |
-| ML service | Render / Hugging Face Spaces |
+| ML service (`ml/`) | Not deployed — future/offline component, not called at runtime |

@@ -26,9 +26,6 @@ const envSchema = z.object({
 
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
-
-  ML_SERVICE_URL: z.string().url().default('http://127.0.0.1:8000'),
-  ML_SERVICE_API_KEY: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
