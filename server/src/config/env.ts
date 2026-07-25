@@ -26,6 +26,21 @@ const envSchema = z.object({
 
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
+
+  // ── ML inference service (Python FastAPI in ml/) ────────────────────────
+  // When ML_ENABLED is true, biological-age scoring is served by the ML model
+  // (with an automatic rule-based fallback on any failure). When false, the
+  // rule-based engine is used directly. Accepts true/1/yes/on (case-insensitive).
+  ML_ENABLED: z
+    .string()
+    .default('false')
+    .transform((v) => ['true', '1', 'yes', 'on'].includes(v.trim().toLowerCase())),
+  ML_SERVICE_URL: z.string().url().default('http://127.0.0.1:8000'),
+  ML_API_KEY: z.string().default(''),
+  /** Per-attempt timeout for ML requests (ms). */
+  ML_TIMEOUT_MS: z.coerce.number().int().positive().default(2000),
+  /** Retries after the first attempt on timeout/network/5xx errors. */
+  ML_RETRIES: z.coerce.number().int().min(0).max(5).default(1),
 });
 
 const parsed = envSchema.safeParse(process.env);

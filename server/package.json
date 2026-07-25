@@ -17,7 +17,8 @@
     "prisma:studio": "prisma studio",
     "verify:auth": "tsx scripts/verify-auth.ts",
     "verify:wellness": "tsx scripts/verify-wellness.ts",
-    "verify:bioage": "tsx scripts/verify-biological-age.ts"
+    "verify:bioage": "tsx scripts/verify-biological-age.ts",
+    "verify:ml": "tsx scripts/verify-ml-integration.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.1.0",

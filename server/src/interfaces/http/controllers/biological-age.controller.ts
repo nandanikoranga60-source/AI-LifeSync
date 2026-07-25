@@ -13,7 +13,7 @@ export class BiologicalAgeController {
 
   project = async (req: Request, res: Response): Promise<void> => {
     // req.body is validated/coerced by the route's validateBody middleware.
-    const result = this.projectBiologicalAge.execute(req.body);
+    const result = await this.projectBiologicalAge.execute(req.body);
     ok(res, toBiologicalAgeResponse(result));
   };
 }

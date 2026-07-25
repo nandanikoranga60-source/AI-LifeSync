@@ -44,3 +44,16 @@ Thumbs.db
 
 # Testing / coverage
 coverage/
+
+# =====================================
+# NHANES datasets (keep local only)
+# =====================================
+ml/data/*.csv
+
+# Trained ML models
+ml/models/*.pkl
+ml/models/*.joblib
+
+# Keep the folders in Git
+!ml/data/.gitkeep
+!ml/models/.gitkeep

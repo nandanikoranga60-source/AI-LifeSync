@@ -62,17 +62,18 @@ const SCENARIO_META: Record<ScenarioKey, { label: string; description: string }>
   },
 };
 
+/**
+ * Build one scenario trajectory from its already-computed steady-state `target`
+ * offset (biologicalAge − actualAge of the scenario profile). Pure math — no
+ * scoring happens here, so every scenario's scores are fetched up front in a
+ * single batch by {@link projectScenarios}.
+ */
 function projectScenario(
   key: ScenarioKey,
-  input: BiologicalAgeInput,
-  scorer: BiologicalAgeScorer,
+  age0: number,
   offset0: number,
-  transform: (i: BiologicalAgeInput) => BiologicalAgeInput,
+  target: number,
 ): ScenarioProjection {
-  const age0 = input.actualAge;
-  // Target offset is the scenario profile's DISPLAYED delta (biologicalAge −
-  // actualAge), so trajectories stay consistent with the biological-age card.
-  const target = scorer.score(transform(input)).biologicalAge - age0;
   const pace = paceFromDelta(target);
 
   const points: ProjectionPoint[] = HORIZONS.map((t) => {
@@ -89,17 +90,34 @@ function projectScenario(
   return { key, ...SCENARIO_META[key], points };
 }
 
-/** Build all three scenario trajectories for a set of inputs. */
-export function projectScenarios(
+/**
+ * Build all three scenario trajectories for a set of inputs.
+ *
+ * All four profiles (the base input plus the three scenario transforms) are
+ * scored in ONE batched {@link BiologicalAgeScorer.scoreMany} call, so an
+ * ML-backed scorer needs a single round-trip for the whole projection.
+ */
+export async function projectScenarios(
   input: BiologicalAgeInput,
   scorer: BiologicalAgeScorer,
-): ScenarioProjection[] {
+): Promise<ScenarioProjection[]> {
+  const age0 = input.actualAge;
+  const profiles = [
+    input, // base — establishes offset₀
+    currentProfile(input),
+    improvedProfile(input),
+    optimizedProfile(input),
+  ];
+  const [base, current, improved, optimized] = await scorer.scoreMany(profiles);
+
   // offset₀ is the CURRENT displayed delta — the shared t=0 start for every
   // scenario, and it matches the biological-age card exactly.
-  const offset0 = scorer.score(input).biologicalAge - input.actualAge;
+  const offset0 = base!.biologicalAge - age0;
+  // Each target offset is the scenario profile's DISPLAYED delta, so trajectories
+  // stay consistent with the biological-age card.
   return [
-    projectScenario('current', input, scorer, offset0, currentProfile),
-    projectScenario('improved', input, scorer, offset0, improvedProfile),
-    projectScenario('optimized', input, scorer, offset0, optimizedProfile),
+    projectScenario('current', age0, offset0, current!.biologicalAge - age0),
+    projectScenario('improved', age0, offset0, improved!.biologicalAge - age0),
+    projectScenario('optimized', age0, offset0, optimized!.biologicalAge - age0),
   ];
 }

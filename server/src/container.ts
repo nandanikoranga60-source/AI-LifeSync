@@ -1,8 +1,14 @@
 import type { PrismaClient } from '@prisma/client';
 import type { RequestHandler } from 'express';
 import { env, isProduction } from './config/env';
+import { logger } from './core/logger';
 import { parseDurationMs } from './core/duration';
 import { prisma as defaultPrisma } from './infrastructure/database/prisma';
+
+import { RuleBasedBiologicalAgeScorer } from './domain/biological-age';
+import type { BiologicalAgeScorer } from './domain/biological-age';
+import { MlServiceClient, type MlHealthStatus } from './infrastructure/ml/MlServiceClient';
+import { MlBiologicalAgeScorer } from './infrastructure/ml/MlBiologicalAgeScorer';
 
 import { PrismaUserRepository } from './infrastructure/database/repositories/PrismaUserRepository';
 import { PrismaRefreshTokenRepository } from './infrastructure/database/repositories/PrismaRefreshTokenRepository';
@@ -35,6 +41,45 @@ export interface Container {
   wellnessController: WellnessController;
   biologicalAgeController: BiologicalAgeController;
   authenticate: RequestHandler;
+  /**
+   * Probes the ML inference service's health, or null when ML is disabled
+   * (ML_ENABLED=false). Used by the /health/ml readiness route and the startup log.
+   */
+  mlHealth: (() => Promise<MlHealthStatus>) | null;
+}
+
+/**
+ * Choose the biological-age scorer from configuration. With ML enabled, the
+ * ML-backed scorer wraps the rule-based one as its fallback, so scoring never
+ * fails even when the model service is down. With ML disabled, the rule-based
+ * engine is used directly. Returns the scorer plus an optional health probe.
+ */
+function buildBiologicalAgeScorer(): {
+  scorer: BiologicalAgeScorer;
+  mlHealth: (() => Promise<MlHealthStatus>) | null;
+} {
+  const ruleBasedScorer = new RuleBasedBiologicalAgeScorer();
+
+  if (!env.ML_ENABLED) {
+    logger.info('Biological-age scorer: rule-based engine (ML_ENABLED=false)');
+    return { scorer: ruleBasedScorer, mlHealth: null };
+  }
+
+  const mlClient = new MlServiceClient({
+    baseUrl: env.ML_SERVICE_URL,
+    apiKey: env.ML_API_KEY,
+    timeoutMs: env.ML_TIMEOUT_MS,
+    retries: env.ML_RETRIES,
+  });
+  logger.info('Biological-age scorer: ML-backed (rule-based fallback active)', {
+    url: env.ML_SERVICE_URL,
+    timeoutMs: env.ML_TIMEOUT_MS,
+    retries: env.ML_RETRIES,
+  });
+  return {
+    scorer: new MlBiologicalAgeScorer(mlClient, ruleBasedScorer),
+    mlHealth: () => mlClient.health(),
+  };
 }
 
 /**
@@ -92,14 +137,18 @@ export function buildContainer(prisma: PrismaClient = defaultPrisma): Container 
 
   const wellnessController = new WellnessController(new EstimateWellnessAge());
 
-  // Biological Age Projection — rule-based scorer injected by default. Swap in an
-  // ML-backed BiologicalAgeScorer here to replace the engine without any API change.
-  const biologicalAgeController = new BiologicalAgeController(new ProjectBiologicalAge());
+  // Biological Age Projection — the scorer is selected by ML_ENABLED. The API
+  // contract is identical for both engines; ML failures fall back to rule-based.
+  const { scorer: biologicalAgeScorer, mlHealth } = buildBiologicalAgeScorer();
+  const biologicalAgeController = new BiologicalAgeController(
+    new ProjectBiologicalAge(biologicalAgeScorer),
+  );
 
   return {
     authController,
     wellnessController,
     biologicalAgeController,
     authenticate: createAuthenticate(accessTokenService),
+    mlHealth,
   };
 }

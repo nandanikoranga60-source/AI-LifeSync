@@ -132,8 +132,8 @@ const get = (points: { yearOffset: number; biologicalAge: number }[], t: number)
 async function main(): Promise<void> {
   // ── Step 1: domain engine ──────────────────────────────────────────────
   console.log('Domain · scorer');
-  const h = projectBiologicalAge(healthy);
-  const u = projectBiologicalAge(unhealthy);
+  const h = await projectBiologicalAge(healthy);
+  const u = await projectBiologicalAge(unhealthy);
   check('healthy profile → biological age younger than actual', h.score.biologicalAge < h.score.actualAge, `got ${h.score.biologicalAge}`);
   check('healthy profile → high health score (>75)', h.score.healthScore > 75, `got ${h.score.healthScore}`);
   check('unhealthy profile → biological age older than actual', u.score.biologicalAge > u.score.actualAge, `got ${u.score.biologicalAge}`);
@@ -166,7 +166,7 @@ async function main(): Promise<void> {
   check('already-healthy profile has few/no recommendations', h.recommendations.length <= 2, `got ${h.recommendations.length}`);
   check('insights are generated', u.insights.length >= 3, `got ${u.insights.length}`);
   check('deterministic (same input → same output)',
-    JSON.stringify(projectBiologicalAge(unhealthy)) === JSON.stringify(projectBiologicalAge(unhealthy)));
+    JSON.stringify(await projectBiologicalAge(unhealthy)) === JSON.stringify(await projectBiologicalAge(unhealthy)));
 
   // ── Step 2: DTO validation (unit) ──────────────────────────────────────
   console.log('\nDTO · validation');

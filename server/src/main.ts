@@ -1,4 +1,5 @@
 import { createApp } from './app';
+import { buildContainer } from './container';
 import { env } from './config/env';
 import { logger } from './core/logger';
 import { connectDatabase, disconnectDatabase } from './infrastructure/database/prisma';
@@ -16,13 +17,32 @@ async function bootstrap(): Promise<void> {
     });
   }
 
-  const app = createApp();
+  const container = buildContainer();
+  const app = createApp(container);
 
   const server = app.listen(env.PORT, () => {
     logger.info(`AI LifeSync API listening on http://localhost:${env.PORT}`, {
       env: env.NODE_ENV,
     });
   });
+
+  // Non-blocking ML readiness probe. Scoring works regardless (rule-based
+  // fallback), so an unreachable model service is a warning, not a startup failure.
+  if (container.mlHealth) {
+    void container
+      .mlHealth()
+      .then((health) => {
+        if (health.healthy) {
+          logger.info('ML inference service reachable', { latencyMs: health.latencyMs });
+        } else {
+          logger.warn(
+            'ML inference service unreachable at startup — requests will fall back to the rule-based engine',
+            { error: health.error },
+          );
+        }
+      })
+      .catch(() => undefined);
+  }
 
   const shutdown = async (signal: string): Promise<void> => {
     logger.info(`Received ${signal}, shutting down gracefully`);

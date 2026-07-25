@@ -108,21 +108,28 @@ const priorityOf = (impact: number): Recommendation['priority'] =>
  * Generate recommendations ranked by estimated biological-age improvement.
  * `impact` is negative (years shaved off) because it lowers biological age.
  */
-export function generateRecommendations(
+export async function generateRecommendations(
   input: BiologicalAgeInput,
   scorer: BiologicalAgeScorer,
-): Recommendation[] {
+): Promise<Recommendation[]> {
+  // Collect every applicable single-habit fix, then score the baseline plus all
+  // improved profiles in ONE batched call so an ML scorer needs a single
+  // round-trip regardless of how many fixes apply.
+  const applicable = FIXES.map((fix) => ({ fix, improved: fix.apply(input) })).filter(
+    (candidate): candidate is { fix: SingleFix; improved: BiologicalAgeInput } =>
+      candidate.improved !== null,
+  );
+
+  const scores = await scorer.scoreMany([input, ...applicable.map((c) => c.improved)]);
   // Measured against the RAW net delta (not the clamped biological age) so each
   // factor's true year value shows through — consistent with the factor breakdown.
-  const baseline = scorer.score(input).netDeltaYears;
+  const baseline = scores[0]!.netDeltaYears;
 
   const recs: Recommendation[] = [];
-  for (const fix of FIXES) {
-    const improved = fix.apply(input);
-    if (!improved) continue;
-    const newDelta = scorer.score(improved).netDeltaYears;
+  applicable.forEach(({ fix }, i) => {
+    const newDelta = scores[i + 1]!.netDeltaYears;
     const impact = Math.round((newDelta - baseline) * 10) / 10;
-    if (impact >= -0.1) continue; // no meaningful benefit
+    if (impact >= -0.1) return; // no meaningful benefit
     recs.push({
       factorKey: fix.factorKey,
       title: fix.title,
@@ -130,7 +137,7 @@ export function generateRecommendations(
       estimatedImpactYears: impact,
       priority: priorityOf(impact),
     });
-  }
+  });
 
   // Biggest improvement first.
   recs.sort((a, b) => a.estimatedImpactYears - b.estimatedImpactYears);

@@ -390,7 +390,18 @@ function familyHistoryFactor(input: BiologicalAgeInput): FactorContribution | nu
 }
 
 export class RuleBasedBiologicalAgeScorer implements BiologicalAgeScorer {
-  score(input: BiologicalAgeInput): BiologicalAgeScore {
+  /** Async facade over the pure computation, satisfying {@link BiologicalAgeScorer}. */
+  async score(input: BiologicalAgeInput): Promise<BiologicalAgeScore> {
+    return this.computeScore(input);
+  }
+
+  /** Batch facade — scores every profile in-process (no I/O). */
+  async scoreMany(inputs: BiologicalAgeInput[]): Promise<BiologicalAgeScore[]> {
+    return inputs.map((input) => this.computeScore(input));
+  }
+
+  /** The transparent, synchronous rule-based scoring computation. */
+  private computeScore(input: BiologicalAgeInput): BiologicalAgeScore {
     const heightM = input.heightCm / 100;
     const bmi = input.weightKg / (heightM * heightM);
 

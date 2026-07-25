@@ -26,13 +26,18 @@ const defaultScorer: BiologicalAgeScorer = new RuleBasedBiologicalAgeScorer();
  * @param scorer Optional scorer override — inject an ML-backed scorer here to
  *               replace the rule-based engine without touching callers.
  */
-export function projectBiologicalAge(
+export async function projectBiologicalAge(
   input: BiologicalAgeInput,
   scorer: BiologicalAgeScorer = defaultScorer,
-): BiologicalAgeProjectionResult {
-  const score = scorer.score(input);
-  const scenarios = projectScenarios(input, scorer);
-  const recommendations = generateRecommendations(input, scorer);
+): Promise<BiologicalAgeProjectionResult> {
+  // The three scoring workloads (point score, scenario projection, recommendation
+  // probes) are independent, so run them concurrently — for an ML scorer this is
+  // three parallel batched round-trips rather than a serial chain.
+  const [score, scenarios, recommendations] = await Promise.all([
+    scorer.score(input),
+    projectScenarios(input, scorer),
+    generateRecommendations(input, scorer),
+  ]);
   const insights = generateInsights(score, scenarios, recommendations);
 
   return { score, scenarios, recommendations, insights, disclaimer: DISCLAIMER };

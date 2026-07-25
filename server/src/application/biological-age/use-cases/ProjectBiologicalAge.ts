@@ -18,7 +18,7 @@ import {
 export class ProjectBiologicalAge {
   constructor(private readonly scorer: BiologicalAgeScorer = new RuleBasedBiologicalAgeScorer()) {}
 
-  execute(input: BiologicalAgeInput): BiologicalAgeProjectionResult {
+  async execute(input: BiologicalAgeInput): Promise<BiologicalAgeProjectionResult> {
     return projectBiologicalAge(input, this.scorer);
   }
 }
