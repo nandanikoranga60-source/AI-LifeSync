@@ -11,6 +11,15 @@ const LINKS = [
   { label: 'Reviews', href: '#reviews' },
 ];
 
+/**
+ * The two biological-age calculators, surfaced separately so users can pick the
+ * one matching the data they have: habits, or lab results.
+ */
+const CALCULATORS = [
+  { label: 'Lifestyle age', to: '/biological-age' },
+  { label: 'Lab-based age', to: '/lab-biological-age' },
+];
+
 /** Sticky marketing navbar with blur, responsive mobile menu. */
 export function Navbar() {
   const [open, setOpen] = useState(false);
@@ -31,6 +40,15 @@ export function Navbar() {
             >
               {link.label}
             </a>
+          ))}
+          {CALCULATORS.map((link) => (
+            <Link
+              key={link.to}
+              to={link.to}
+              className="text-sm font-medium text-ink-600 transition hover:text-ink-900 dark:text-ink-300 dark:hover:text-white"
+            >
+              {link.label}
+            </Link>
           ))}
         </nav>
 
@@ -74,6 +92,17 @@ export function Navbar() {
               >
                 {link.label}
               </a>
+            ))}
+            <div className="my-1 border-t border-ink-200/70 dark:border-ink-800/70" />
+            {CALCULATORS.map((link) => (
+              <Link
+                key={link.to}
+                to={link.to}
+                onClick={() => setOpen(false)}
+                className="text-sm font-medium text-ink-700 dark:text-ink-200"
+              >
+                {link.label}
+              </Link>
             ))}
             <div className="mt-2 flex gap-3">
               <Link to="/login" className="flex-1">

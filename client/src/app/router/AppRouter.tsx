@@ -4,6 +4,7 @@ import { NotFoundPage } from '@/pages/NotFoundPage';
 import { AppHomePage } from '@/pages/AppHomePage';
 import { WellnessAgePage } from '@/pages/WellnessAgePage';
 import { BiologicalAgePage } from '@/features/biological-age/pages/BiologicalAgePage';
+import { LabBiologicalAgePage } from '@/features/lab-biological-age/pages/LabBiologicalAgePage';
 import { ProtectedRoute, PublicOnlyRoute } from '@/features/auth/ProtectedRoute';
 import { LoginPage } from '@/features/auth/pages/LoginPage';
 import { SignupPage } from '@/features/auth/pages/SignupPage';
@@ -17,7 +18,9 @@ import { ResetPasswordPage } from '@/features/auth/pages/ResetPasswordPage';
 const router = createBrowserRouter([
   { path: '/', element: <LandingPage /> },
   { path: '/wellness-age', element: <WellnessAgePage /> },
+  // Two independent biological-age calculators: habits-based and lab-based.
   { path: '/biological-age', element: <BiologicalAgePage /> },
+  { path: '/lab-biological-age', element: <LabBiologicalAgePage /> },
 
   // Auth pages — redirect to /app if already signed in.
   {

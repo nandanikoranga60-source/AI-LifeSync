@@ -4,6 +4,7 @@ import { ArrowLeft, Sparkles } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { Button } from '@/components/ui/Button';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
+import { BiologicalAgeMethodNote } from '@/components/BiologicalAgeMethodNote';
 import { AssessmentWizard } from '../AssessmentWizard';
 import { LoadingState, ErrorState } from '../components/states/ProjectionStates';
 import { ResultDashboard } from '../components/dashboard';
@@ -75,6 +76,8 @@ export function BiologicalAgePage() {
             </p>
           </div>
         )}
+
+        <BiologicalAgeMethodNote current="lifestyle" className="mb-6" />
 
         {!submitted && <AssessmentWizard onComplete={handleComplete} isSubmitting={isPending} />}
 
