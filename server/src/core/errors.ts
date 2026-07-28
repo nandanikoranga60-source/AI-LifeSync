@@ -10,7 +10,8 @@ export type ErrorCode =
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'VALIDATION'
-  | 'INTERNAL';
+  | 'INTERNAL'
+  | 'SERVICE_UNAVAILABLE';
 
 export class AppError extends Error {
   readonly statusCode: number;
@@ -67,5 +68,18 @@ export class NotFoundError extends AppError {
 export class ConflictError extends AppError {
   constructor(message = 'Resource already exists', details?: unknown) {
     super(message, 409, 'CONFLICT', { details });
+  }
+}
+
+/**
+ * An upstream dependency this request needed is unreachable or not ready.
+ *
+ * Used by the Lab-Based Biological Age feature, which has no local fallback: it
+ * requires the Python model service. (The lifestyle projection is unaffected —
+ * it computes in-process and never raises this.)
+ */
+export class ServiceUnavailableError extends AppError {
+  constructor(message = 'Service temporarily unavailable', details?: unknown) {
+    super(message, 503, 'SERVICE_UNAVAILABLE', { details });
   }
 }

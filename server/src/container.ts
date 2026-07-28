@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import type { RequestHandler } from 'express';
-import { env, isProduction } from './config/env';
+import { env, isProduction, requireMlApiKey } from './config/env';
 import { logger } from './core/logger';
 import { parseDurationMs } from './core/duration';
 import { prisma as defaultPrisma } from './infrastructure/database/prisma';
@@ -9,6 +9,7 @@ import { RuleBasedBiologicalAgeScorer } from './domain/biological-age';
 import type { BiologicalAgeScorer } from './domain/biological-age';
 import { MlServiceClient, type MlHealthStatus } from './infrastructure/ml/MlServiceClient';
 import { MlBiologicalAgeScorer } from './infrastructure/ml/MlBiologicalAgeScorer';
+import { LabBiologicalAgeClient } from './infrastructure/ml/LabBiologicalAgeClient';
 
 import { PrismaUserRepository } from './infrastructure/database/repositories/PrismaUserRepository';
 import { PrismaRefreshTokenRepository } from './infrastructure/database/repositories/PrismaRefreshTokenRepository';
@@ -28,10 +29,12 @@ import { ResetPassword } from './application/auth/use-cases/ResetPassword';
 
 import { EstimateWellnessAge } from './application/wellness/use-cases/EstimateWellnessAge';
 import { ProjectBiologicalAge } from './application/biological-age/use-cases/ProjectBiologicalAge';
+import { EstimateLabBiologicalAge } from './application/lab-biological-age/use-cases/EstimateLabBiologicalAge';
 
 import { AuthController } from './interfaces/http/controllers/auth.controller';
 import { WellnessController } from './interfaces/http/controllers/wellness.controller';
 import { BiologicalAgeController } from './interfaces/http/controllers/biological-age.controller';
+import { LabBiologicalAgeController } from './interfaces/http/controllers/lab-biological-age.controller';
 import { createAuthenticate } from './interfaces/http/middlewares/authenticate';
 
 const PASSWORD_RESET_TTL_MS = parseDurationMs('1h');
@@ -40,6 +43,12 @@ export interface Container {
   authController: AuthController;
   wellnessController: WellnessController;
   biologicalAgeController: BiologicalAgeController;
+  /**
+   * Lab-Based Biological Age — a separate feature from the lifestyle projection
+   * above. Null when LAB_BIO_AGE_ENABLED=false, in which case its routes are not
+   * mounted at all. Independent of ML_ENABLED by design.
+   */
+  labBiologicalAgeController: LabBiologicalAgeController | null;
   authenticate: RequestHandler;
   /**
    * Probes the ML inference service's health, or null when ML is disabled
@@ -67,7 +76,7 @@ function buildBiologicalAgeScorer(): {
 
   const mlClient = new MlServiceClient({
     baseUrl: env.ML_SERVICE_URL,
-    apiKey: env.ML_API_KEY,
+    apiKey: requireMlApiKey(),
     timeoutMs: env.ML_TIMEOUT_MS,
     retries: env.ML_RETRIES,
   });
@@ -80,6 +89,31 @@ function buildBiologicalAgeScorer(): {
     scorer: new MlBiologicalAgeScorer(mlClient, ruleBasedScorer),
     mlHealth: () => mlClient.health(),
   };
+}
+
+/**
+ * Build the Lab-Based Biological Age controller, or null when the feature is off.
+ *
+ * Note this reads its own flag, NOT ML_ENABLED: the lifestyle scorer seam and
+ * this feature are independent, and turning one on must never turn on the other.
+ */
+function buildLabBiologicalAgeController(): LabBiologicalAgeController | null {
+  if (!env.LAB_BIO_AGE_ENABLED) {
+    logger.info('Lab-Based Biological Age: disabled (LAB_BIO_AGE_ENABLED=false)');
+    return null;
+  }
+
+  const client = new LabBiologicalAgeClient({
+    baseUrl: env.ML_SERVICE_URL,
+    apiKey: requireMlApiKey(),
+    timeoutMs: env.LAB_BIO_AGE_TIMEOUT_MS,
+    retries: env.ML_RETRIES,
+  });
+  logger.info('Lab-Based Biological Age: enabled', {
+    url: `${env.ML_SERVICE_URL}/biological-age`,
+    timeoutMs: env.LAB_BIO_AGE_TIMEOUT_MS,
+  });
+  return new LabBiologicalAgeController(new EstimateLabBiologicalAge(client));
 }
 
 /**
@@ -148,6 +182,7 @@ export function buildContainer(prisma: PrismaClient = defaultPrisma): Container 
     authController,
     wellnessController,
     biologicalAgeController,
+    labBiologicalAgeController: buildLabBiologicalAgeController(),
     authenticate: createAuthenticate(accessTokenService),
     mlHealth,
   };
