@@ -26,19 +26,30 @@ async function bootstrap(): Promise<void> {
     });
   });
 
-  // Non-blocking ML readiness probe. Scoring works regardless (rule-based
-  // fallback), so an unreachable model service is a warning, not a startup failure.
+  // Non-blocking ML readiness probe. Never a startup failure: the lifestyle
+  // scorer falls back to the rule-based engine, and the lab feature simply
+  // answers 503 until the service is up.
   if (container.mlHealth) {
     void container
       .mlHealth()
       .then((health) => {
         if (health.healthy) {
-          logger.info('ML inference service reachable', { latencyMs: health.latencyMs });
+          logger.info('ML inference service reachable', {
+            url: env.ML_SERVICE_URL,
+            latencyMs: health.latencyMs,
+          });
         } else {
-          logger.warn(
-            'ML inference service unreachable at startup — requests will fall back to the rule-based engine',
-            { error: health.error },
-          );
+          // State the consequence precisely. Lab-Based Biological Age has no
+          // fallback, so an unreachable service means /lab-biological-age fails
+          // outright — reporting a rule-based fallback there would be wrong and
+          // would send whoever reads this log looking in the wrong place.
+          logger.warn('ML inference service unreachable at startup', {
+            url: env.ML_SERVICE_URL,
+            error: health.error,
+            impact: env.LAB_BIO_AGE_ENABLED
+              ? 'POST /api/lab-biological-age/estimate will return 503 until it is running (see ml/README.md)'
+              : 'biological-age scoring falls back to the rule-based engine',
+          });
         }
       })
       .catch(() => undefined);

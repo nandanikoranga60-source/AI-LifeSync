@@ -51,8 +51,14 @@ export interface Container {
   labBiologicalAgeController: LabBiologicalAgeController | null;
   authenticate: RequestHandler;
   /**
-   * Probes the ML inference service's health, or null when ML is disabled
-   * (ML_ENABLED=false). Used by the /health/ml readiness route and the startup log.
+   * Probes the ML inference service's health, or null when NO enabled feature
+   * consumes it. Used by the /health/ml readiness route and the startup log.
+   *
+   * Either consumer makes this available — the lifestyle scorer seam (ML_ENABLED)
+   * and Lab-Based Biological Age (LAB_BIO_AGE_ENABLED) call the same service, so
+   * one probe answers for both. Gating this on ML_ENABLED alone made /health/ml
+   * report "disabled" while the lab feature was enabled and failing, hiding the
+   * exact outage that takes /lab-biological-age down.
    */
   mlHealth: (() => Promise<MlHealthStatus>) | null;
 }
@@ -96,11 +102,18 @@ function buildBiologicalAgeScorer(): {
  *
  * Note this reads its own flag, NOT ML_ENABLED: the lifestyle scorer seam and
  * this feature are independent, and turning one on must never turn on the other.
+ *
+ * Returns the client's health probe alongside the controller. This feature has no
+ * fallback, so its dependency on the model service must be visible to /health/ml
+ * and the startup log even when the lifestyle seam is off.
  */
-function buildLabBiologicalAgeController(): LabBiologicalAgeController | null {
+function buildLabBiologicalAgeController(): {
+  controller: LabBiologicalAgeController | null;
+  mlHealth: (() => Promise<MlHealthStatus>) | null;
+} {
   if (!env.LAB_BIO_AGE_ENABLED) {
     logger.info('Lab-Based Biological Age: disabled (LAB_BIO_AGE_ENABLED=false)');
-    return null;
+    return { controller: null, mlHealth: null };
   }
 
   const client = new LabBiologicalAgeClient({
@@ -113,7 +126,10 @@ function buildLabBiologicalAgeController(): LabBiologicalAgeController | null {
     url: `${env.ML_SERVICE_URL}/biological-age`,
     timeoutMs: env.LAB_BIO_AGE_TIMEOUT_MS,
   });
-  return new LabBiologicalAgeController(new EstimateLabBiologicalAge(client));
+  return {
+    controller: new LabBiologicalAgeController(new EstimateLabBiologicalAge(client)),
+    mlHealth: () => client.health(),
+  };
 }
 
 /**
@@ -173,17 +189,23 @@ export function buildContainer(prisma: PrismaClient = defaultPrisma): Container 
 
   // Biological Age Projection — the scorer is selected by ML_ENABLED. The API
   // contract is identical for both engines; ML failures fall back to rule-based.
-  const { scorer: biologicalAgeScorer, mlHealth } = buildBiologicalAgeScorer();
+  const { scorer: biologicalAgeScorer, mlHealth: scorerMlHealth } = buildBiologicalAgeScorer();
   const biologicalAgeController = new BiologicalAgeController(
     new ProjectBiologicalAge(biologicalAgeScorer),
   );
+
+  // Lab-Based Biological Age — a separate feature on its own flag (see above).
+  const { controller: labBiologicalAgeController, mlHealth: labMlHealth } =
+    buildLabBiologicalAgeController();
 
   return {
     authController,
     wellnessController,
     biologicalAgeController,
-    labBiologicalAgeController: buildLabBiologicalAgeController(),
+    labBiologicalAgeController,
     authenticate: createAuthenticate(accessTokenService),
-    mlHealth,
+    // Both consumers probe the same service, so either one being enabled is
+    // enough to make the readiness route report something meaningful.
+    mlHealth: scorerMlHealth ?? labMlHealth,
   };
 }

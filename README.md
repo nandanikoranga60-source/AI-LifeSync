@@ -22,10 +22,13 @@ AI-LifeSync/
 └── .env.example    environment reference
 ```
 
-Frontend and backend are npm **workspaces**. The `ml/` service is a standalone Python
-app kept for future model work — it is **not** called by the API at runtime and is not
-part of the deployment. The Wellness Age and Biological Age results are computed by
-transparent, rule-based TypeScript engines in `server/`.
+Frontend and backend are npm **workspaces**; `ml/` is a standalone Python service.
+
+Wellness Age and **Lifestyle** Biological Age are computed by transparent, rule-based
+TypeScript engines in `server/` — they never call Python and work with `ml/` offline.
+The separate **Lab-Based** Biological Age feature is the one exception: it calls the
+Random-Forest model in `ml/` and returns 503 when that service is unavailable. It is
+opt-in via `LAB_BIO_AGE_ENABLED` and is not part of the Vercel deployment.
 
 ### System architecture
 
@@ -100,6 +103,9 @@ Each module is built to compile cleanly before the next begins.
 - [x] **Module 1 — Authentication** (signup, login, forgot/reset password, JWT access + rotating refresh, `/me`)
 - [ ] **Module 2 — Health Profile**
 - [x] **Module 3 — Wellness Age Estimator** (transparent explainable model; `/wellness-age` page + `POST /api/wellness-age/estimate`)
+- [x] **Module 3b — Biological Age** — two independent calculators:
+      *Lifestyle* (rule-based; `/biological-age` + `POST /api/biological-age/project`) and
+      *Lab-Based* (Random Forest; `/lab-biological-age` + `POST /api/lab-biological-age/estimate`)
 - [ ] **Module 4 — Nutrition Analyzer**
 - [ ] **Module 5 — AI Diet Planner**
 - [ ] **Module 6 — Personalized Habit Generator**
@@ -138,6 +144,31 @@ leaves no residue:
 
 ```bash
 npm run verify:auth --workspace server   # 30 checks against Supabase
+```
+
+## API — Biological Age (two separate features)
+
+Both are stateless public calculators. They are **independent**: different inputs,
+different engines, no shared code, and neither falls back to the other.
+
+| Method & path | Engine | Body | Returns |
+| --- | --- | --- | --- |
+| `POST /biological-age/project` | rule-based, in-process | lifestyle inputs (sleep, exercise, diet, stress, smoking, …) | biological age + 5/10/20-year scenarios, drivers, recommendations |
+| `POST /lab-biological-age/estimate` | Random Forest in `ml/` | `age` + `sex` (required) and up to 19 optional lab values | `{ biologicalAge, chronologicalAge, ageDelta, mortalityRisk, cohortRiskAtAge, band, imputedFeatures[] }` |
+
+The lab endpoint requires the Python service **and** a trained
+`ml/models/random_forest.pkl`; without either it returns 503 and the lifestyle
+calculator is unaffected. Any biomarker omitted is filled with the training median
+and reported back in `imputedFeatures`, so users can see what was estimated.
+
+Set `LAB_BIO_AGE_ENABLED=false` to unmount the lab route entirely. Note this is a
+different switch from `ML_ENABLED`, which governs an unused ML seam inside the
+*lifestyle* module and stays `false` — see `ml/README.md` for why.
+
+```bash
+curl -X POST http://localhost:4000/api/lab-biological-age/estimate \
+  -H "Content-Type: application/json" \
+  -d '{"age":52,"sex":"male","bmi":23,"systolicBp":112,"rdwPct":12.4,"egfr":95}'
 ```
 
 ## API — Wellness Age (Module 3)
