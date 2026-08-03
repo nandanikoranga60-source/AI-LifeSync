@@ -1,0 +1,30 @@
+# Render Blueprint for the Python FastAPI ML microservice in ml/.
+#
+# Only the ML service is declared here -- the Node backend and the client stay
+# on Vercel (see vercel.json). Render reads this file only when the service is
+# created as a Blueprint ("New > Blueprint"); a service created by hand in the
+# dashboard ignores it, so keep the two in sync if you use the dashboard route.
+services:
+  - type: web
+    name: ai-lifesync-ml
+    runtime: python
+    # Free instances spin down after ~15 minutes idle and take 30-60s to wake.
+    # The Node client gives up after LAB_BIO_AGE_TIMEOUT_MS (10s), so the first
+    # request after an idle period fails. Change to `starter` to stay warm.
+    plan: free
+    rootDir: ml
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # Pinned rather than left to Render's default, which changes over time:
+      # requirements.txt pins numpy/pandas/scikit-learn to versions whose wheels
+      # are built for 3.14, and the pickle in models/ was written by them.
+      - key: PYTHON_VERSION
+        value: 3.14.3
+      # Shared secret checked by app/core/security.py against the X-API-Key
+      # header. `sync: false` means Render prompts for it instead of storing it
+      # in Git. It MUST match ML_API_KEY in the Node backend's environment.
+      - key: ML_API_KEY
+        sync: false

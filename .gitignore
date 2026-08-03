@@ -54,6 +54,12 @@ ml/data/*.csv
 ml/models/*.pkl
 ml/models/*.joblib
 
+# ...except the serving artifact. Render builds from the Git repo and has no
+# access to the training CSVs (ml/data/*.csv stays ignored above), so the model
+# cannot be regenerated at build time -- it has to ship in the repo or every
+# POST /biological-age answers 503. ~14 MB, well inside GitHub's limits.
+!ml/models/random_forest.pkl
+
 # Keep the folders in Git
 !ml/data/.gitkeep
 !ml/models/.gitkeep
