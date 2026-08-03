@@ -67,12 +67,12 @@ const RENAMED_VARS: ReadonlyArray<{ old: string; current: string }> = [
 /**
  * Cross-field validation the per-field schema cannot express.
  *
- * The point is to turn silent misconfiguration into a boot failure. An absent or
- * misnamed API key used to parse cleanly (it defaulted to '') and only surfaced
- * later as a 401 from the ML service — a failure that looks like an outage but
- * is really a typo in an env file.
+ * Only genuinely fatal problems belong here — anything that makes the process
+ * unable to serve ANY request. A renamed variable qualifies: it parses cleanly
+ * while being silently ignored, so the operator believes a setting is applied
+ * when it is not.
  */
-const schema = envSchema.superRefine((cfg, ctx) => {
+const schema = envSchema.superRefine((_cfg, ctx) => {
   for (const { old, current } of RENAMED_VARS) {
     if (process.env[old] !== undefined) {
       ctx.addIssue({
@@ -84,23 +84,6 @@ const schema = envSchema.superRefine((cfg, ctx) => {
       });
     }
   }
-
-  // Any feature that talks to the ML service needs the key.
-  const consumers = [
-    cfg.ML_ENABLED && 'ML_ENABLED',
-    cfg.LAB_BIO_AGE_ENABLED && 'LAB_BIO_AGE_ENABLED',
-  ].filter(Boolean) as string[];
-
-  if (consumers.length > 0 && !cfg.ML_API_KEY?.trim()) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['ML_API_KEY'],
-      message:
-        `required because ${consumers.join(' and ')} is enabled, but it is missing or empty. ` +
-        `Set ML_API_KEY to the same value as ML_API_KEY in ml/.env, ` +
-        `or disable the feature to run without the ML service.`,
-    });
-  }
 });
 
 const parsed = schema.safeParse(process.env);
@@ -109,11 +92,53 @@ if (!parsed.success) {
   const issues = parsed.error.issues
     .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
     .join('\n');
-  console.error(`\n✗ Invalid environment configuration:\n${issues}\n`);
-  process.exit(1);
+  // Throw rather than process.exit(1). On a serverless platform the module is
+  // evaluated inside the request handler's process: exiting there produces an
+  // opaque FUNCTION_INVOCATION_FAILED with nothing in the logs explaining why,
+  // whereas a thrown Error is captured and printed with this message intact.
+  throw new Error(`Invalid environment configuration:\n${issues}`);
 }
 
-export const env = parsed.data;
+const raw = parsed.data;
+
+/**
+ * A missing ML_API_KEY disables the features that need it instead of killing
+ * the process.
+ *
+ * This used to be a hard boot failure. That is the right severity for a
+ * single-purpose service, but this process also serves auth, wellness, and the
+ * rule-based lifestyle projection — none of which touch the ML service. Failing
+ * boot meant one absent key for one optional feature took down sign-in too, and
+ * on Vercel it did so as a blank 500 across every route at once.
+ *
+ * Degrading is only acceptable because it is loud: the reason is logged at
+ * startup, and GET /api/health/ml reports the feature as disabled rather than
+ * claiming health. The failure stays visible; it just stops being total.
+ */
+const mlApiKey = raw.ML_API_KEY?.trim();
+const requestedMlConsumers = [
+  raw.ML_ENABLED && 'ML_ENABLED',
+  raw.LAB_BIO_AGE_ENABLED && 'LAB_BIO_AGE_ENABLED',
+].filter(Boolean) as string[];
+
+if (requestedMlConsumers.length > 0 && !mlApiKey) {
+  console.error(
+    `\n✗ ML_API_KEY is missing or empty, so ${requestedMlConsumers.join(' and ')} ` +
+      `${requestedMlConsumers.length > 1 ? 'have' : 'has'} been disabled.\n` +
+      `  Lab-Based Biological Age (/lab-biological-age) will not be served.\n` +
+      `  Set ML_API_KEY to the same value as ML_API_KEY in the ML service's environment.\n` +
+      `  The rest of the API (auth, wellness, lifestyle projection) is unaffected.\n`,
+  );
+}
+
+export const env = {
+  ...raw,
+  // Narrowed to what is actually operable, so every downstream consumer reads
+  // one consistent answer and requireMlApiKey() below can never be reached
+  // without a key.
+  ML_ENABLED: raw.ML_ENABLED && !!mlApiKey,
+  LAB_BIO_AGE_ENABLED: raw.LAB_BIO_AGE_ENABLED && !!mlApiKey,
+};
 
 /**
  * The ML service API key, narrowed to a guaranteed non-empty string.
